@@ -1,0 +1,25 @@
+{
+  "policy": "ShootLab V24 decoder / V34 kick curriculum",
+  "checkpoint_iteration": 30000,
+  "onnx": "policy-shootlab-v24-v34-a3-native-30000.onnx",
+  "onnx_sha256": "e5cf78a7f0aa8ffc53b650693a9247d495241fee7d1796d90f546138a790d330",
+  "metadata": "policy-shootlab-v24-v34-a3-native-30000_meta.json",
+  "metadata_sha256": "d9426a8f2c3699656f6e5447e8124924ce3b4f69929da8c6b97d0f56704170c8",
+  "test_vectors": "test_vectors.npz",
+  "test_vectors_sha256": "eb25dca5ee72d72b33451f115c6726a9ae17de0cc7b30befa01d338630e1ee0a",
+  "contract": {
+    "policy_obs_dim": 430,
+    "self_obs_dim": 93,
+    "latent_dim": 16,
+    "joint_target_dim": 29,
+    "prior_residual_bound": 5.0
+  },
+  "source": {
+    "policy_checkpoint": "/workspace/instinct_workspace/ShootLab/logs/instinct_rl/g1_soccer_v24_v34_transfer_motionreg_a3_native_resume30k/A3_NATIVE_gpu2_s42_5kto30k_20261125_112517_fromv24_v34/model_30000.pt",
+    "policy_checkpoint_sha256": "44e4df9d509f65f0edbf0a7e9afade180c9df4d61292851e0dd6dcf11a8f6916",
+    "decoder_checkpoint": "/workspace/instinct_workspace/ShootLab/logs/instinct_rl/g1_beyondmimic_distill_v24/shoot_distill_v2/model_30000.pt",
+    "decoder_checkpoint_sha256": "8c8c43969322672c95c9c2182dfe5f2a621a403b9c883aed48a2234a836a8bc7",
+    "env_yaml": "/workspace/instinct_workspace/ShootLab/logs/instinct_rl/g1_soccer_v24_v34_transfer_motionreg_a3_native_resume30k/A3_NATIVE_gpu2_s42_5kto30k_20261125_112517_fromv24_v34/params/env.yaml",
+    "env_yaml_sha256": "e66d09e92d3206bc774c50e371d7bf422897a615d0e64bff72e505b2807ed9a5"
+  }
+}

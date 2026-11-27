@@ -6,16 +6,19 @@ import hashlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 
 import numpy as np
 import onnxruntime as ort
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from common.ctrlcomp import PolicyOutput, StateAndCmd
+from common.logger import Logger
 from common.utils import FSMCommand, FSMStateName
 from policy.shootlab.ShootLabShoot import (
     ShootLabShoot,
@@ -25,9 +28,14 @@ from policy.robonaldo.FreeKick import FreeKick
 
 
 MODEL_DIR = ROOT / "policy/shootlab/model"
-MANIFEST_PATH = MODEL_DIR / "MODEL_MANIFEST.json"
+POLICY_CONFIG = yaml.safe_load(
+    (ROOT / "policy/shootlab/config/shootlab_shoot.yaml").read_text()
+)
+ONNX_PATH = MODEL_DIR / POLICY_CONFIG["onnx_path"]
+METADATA_PATH = MODEL_DIR / POLICY_CONFIG["metadata_path"]
+MANIFEST_PATH = MODEL_DIR / POLICY_CONFIG["manifest_path"]
 REQUIRE_MODEL = unittest.skipUnless(
-    (MODEL_DIR / "policy-shootlab-v24-v34-30000.onnx").is_file(),
+    ONNX_PATH.is_file(),
     "exported ShootLab model unavailable",
 )
 
@@ -60,15 +68,13 @@ class ArtifactTests(unittest.TestCase):
             ("metadata", "metadata_sha256"),
             ("test_vectors", "test_vectors_sha256"),
         ):
-            self.assertEqual(sha256(MODEL_DIR / manifest[artifact_key]), manifest[hash_key])
+            self.assertEqual(sha256(ONNX_PATH.parent / manifest[artifact_key]), manifest[hash_key])
 
     def test_onnx_matches_saved_pytorch_vectors(self):
-        metadata = json.loads(
-            (MODEL_DIR / "policy-shootlab-v24-v34-30000_meta.json").read_text()
-        )
-        vectors = np.load(MODEL_DIR / "test_vectors.npz")
+        metadata = json.loads(METADATA_PATH.read_text())
+        vectors = np.load(ONNX_PATH.parent / "test_vectors.npz")
         session = ort.InferenceSession(
-            str(MODEL_DIR / "policy-shootlab-v24-v34-30000.onnx"),
+            str(ONNX_PATH),
             providers=["CPUExecutionProvider"],
         )
         output_names = [
@@ -162,6 +168,50 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(state.skill_cmd, FSMCommand.POS_RESET)
         self.assertEqual(policy._exit_reason, "ball_state_timeout")
 
+    def test_rotation_hold_tracks_orientation_while_body_hold_does_not(self):
+        policy, state, _ = make_policy(runtime_mode="real")
+        policy.warmup_steps = 0
+        policy.ball_obs_mode = "rotation_hold"
+        policy.target_source = "fixed"
+        state.ball_timestamp_us = 1
+        policy.enter()
+        policy._build_observations()
+        initial_body = policy.policy_output.debug_ball_pos_b_body_hold.copy()
+        initial_policy = policy.policy_output.debug_ball_pos_b_policy.copy()
+
+        yaw = 0.4
+        state.pelvis_quat_w[:] = [np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]
+        policy._build_observations()
+
+        np.testing.assert_allclose(
+            policy.policy_output.debug_ball_pos_b_body_hold,
+            initial_body,
+            atol=1e-6,
+        )
+        self.assertGreater(
+            np.linalg.norm(policy.policy_output.debug_ball_pos_b_policy - initial_policy),
+            0.1,
+        )
+
+    def test_body_hold_keeps_measurement_fixed_in_body_frame(self):
+        policy, state, _ = make_policy(runtime_mode="real")
+        policy.warmup_steps = 0
+        policy.ball_obs_mode = "body_hold"
+        policy.target_source = "fixed"
+        state.ball_timestamp_us = 1
+        policy.enter()
+        policy._build_observations()
+        initial = policy.policy_output.debug_ball_pos_b_policy.copy()
+
+        yaw = 0.4
+        state.pelvis_quat_w[:] = [np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2)]
+        policy._build_observations()
+        np.testing.assert_allclose(
+            policy.policy_output.debug_ball_pos_b_policy,
+            initial,
+            atol=1e-6,
+        )
+
     def test_real_fixed_target_and_april_hold(self):
         policy, state, _ = make_policy(runtime_mode="real")
         policy.target_source = "fixed"
@@ -183,6 +233,33 @@ class RuntimeTests(unittest.TestCase):
     def test_y_mode_identifiers_are_distinct(self):
         self.assertNotEqual(FSMStateName.SKILL_SHOOTLAB, FSMStateName.SKILL_FREEKICK)
         self.assertNotEqual(FSMCommand.CMD_SHOOTLAB, FSMCommand.CMD_FREEKICK)
+
+    def test_logger_round_trips_imu_and_ball_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            logger = Logger(temp_dir, tag="layout")
+            state = StateAndCmd(29)
+            output = PolicyOutput(29)
+            state.imu_accel[:] = [1.0, 2.0, 3.0]
+            state.imu_rpy[:] = [4.0, 5.0, 6.0]
+            state.imu_temperature_c = 42.0
+            state.root_ang_vel_b[:] = [0.1, 0.2, 0.3]
+            state.ball_source = 2
+            output.debug_ball_pos_b_raw[:] = [0.1, 0.2, 0.3]
+            output.debug_ball_pos_b_body_hold[:] = [0.1, 0.2, 0.4]
+            output.debug_ball_pos_b_policy[:] = [0.2, 0.1, 0.3]
+            output.debug_ball_sample_quat[:] = [1.0, 0.0, 0.0, 0.0]
+            output.debug_ball_sample_age_s[:] = 0.08
+            output.debug_ball_mode[:] = 1.0
+            logger.log(0, 0.0, state, output)
+            logger.close()
+
+            log_path = next(Path(temp_dir).glob("*.bin"))
+            data = Logger.load(str(log_path))
+            self.assertEqual(data["_meta"]["record_dim"], Logger.RECORD_DIM)
+            np.testing.assert_allclose(data["root_ang_vel_b"][0], [0.1, 0.2, 0.3])
+            np.testing.assert_allclose(data["debug_ball_pos_b_policy"][0], [0.2, 0.1, 0.3])
+            self.assertAlmostEqual(float(data["ball_sample_age_s"][0]), 0.08)
+            self.assertEqual(float(data["ball_obs_mode"][0]), 1.0)
 
     def test_freekick_runtime_frame_is_selected_by_fsm_mode(self):
         with redirect_stdout(io.StringIO()):

@@ -20,8 +20,8 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CHECKPOINT = (
     "/workspace/instinct_workspace/ShootLab/logs/instinct_rl/"
-    "g1_soccer_v24_v34_transfer/"
-    "v24_decoder_v34_kickcurriculum_bound_gpu1_s42_30k_20261023_225406/"
+    "g1_soccer_v24_v34_transfer_motionreg_a3_native_resume30k/"
+    "A3_NATIVE_gpu2_s42_5kto30k_20261125_112517_fromv24_v34/"
     "model_30000.pt"
 )
 DEFAULT_DECODER_CHECKPOINT = (
@@ -29,7 +29,8 @@ DEFAULT_DECODER_CHECKPOINT = (
     "g1_beyondmimic_distill_v24/shoot_distill_v2/model_30000.pt"
 )
 DEFAULT_ENV_YAML = Path(DEFAULT_CHECKPOINT).parent / "params/env.yaml"
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "policy/shootlab/model"
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "policy/shootlab/model/a3_native_30000"
+DEFAULT_ARTIFACT_STEM = "policy-shootlab-v24-v34-a3-native-30000"
 
 ISAAC_JOINT_NAMES = [
     "left_hip_pitch_joint",
@@ -371,7 +372,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument(
         "--artifact-stem",
-        default="policy-shootlab-v24-v34-30000",
+        default=DEFAULT_ARTIFACT_STEM,
     )
     args = parser.parse_args()
 

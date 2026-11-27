@@ -24,6 +24,11 @@ def main() -> None:
     parser.add_argument("--config-name", default="mujoco_freekick")
     parser.add_argument("--max-steps", type=int, default=320)
     parser.add_argument("--target", type=float, nargs=3, default=[5.0, 0.0, 0.115])
+    parser.add_argument(
+        "--ball-obs-mode",
+        choices=("body_hold", "rotation_hold"),
+        default=None,
+    )
     args = parser.parse_args()
 
     config_path = ROOT / "deploy_mujoco/config" / f"{args.config_name}.yaml"
@@ -40,6 +45,8 @@ def main() -> None:
     fsm = FSM(state, output, runtime_mode="sim")
     policy = fsm.shootlab_policy
     policy.set_target_pos_w(args.target)
+    if args.ball_obs_mode is not None:
+        policy.ball_obs_mode = args.ball_obs_mode
 
     ball_body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "ball")
     foot_bodies = {
@@ -70,6 +77,8 @@ def main() -> None:
         state.ball_valid = True
         if ball_update:
             state.ball_pos_w = data.xpos[ball_body].astype(np.float32)
+            state.ball_timestamp_us = int(data.time * 1e6) + 1
+            state.ball_source = 3
 
     update_state(ball_update=True)
     state.skill_cmd = FSMCommand.POS_RESET

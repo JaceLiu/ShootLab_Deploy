@@ -6,6 +6,7 @@ from collections import deque
 import hashlib
 import json
 from pathlib import Path
+import time
 
 import numpy as np
 import onnxruntime
@@ -116,6 +117,10 @@ class ShootLabShoot(FSMState):
         self.max_ball_invalid_steps = int(
             np.ceil(float(cfg["ball_stale_timeout_s"]) / self.control_dt)
         )
+        self.ball_obs_mode = str(cfg.get("ball_obs_mode", "rotation_hold")).strip().lower()
+        if self.ball_obs_mode not in {"body_hold", "rotation_hold"}:
+            raise ValueError(f"Unsupported ball_obs_mode: {self.ball_obs_mode!r}")
+        self.ball_obs_update_steps = max(1, int(cfg.get("ball_obs_update_steps", 5)))
         self.clip_joint_targets = bool(cfg.get("clip_joint_targets", False))
         self.target_source = str(cfg["target_source"]).strip().lower()
         if self.target_source not in {"fixed", "apriltag"}:
@@ -167,11 +172,17 @@ class ShootLabShoot(FSMState):
         self._last_decoded_action_isaac = np.zeros(NUM_JOINTS, dtype=np.float32)
         self._last_raw_z = np.zeros(LATENT_DIM, dtype=np.float32)
         self._last_valid_ball_b = np.zeros(3, dtype=np.float32)
+        self._last_valid_ball_local = np.zeros(3, dtype=np.float32)
+        self._last_ball_sample_quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        self._ball_hold_valid = False
+        self._ball_hold_steps_remaining = 0
+        self._ball_sample_timestamp_us = 0
         self._ball_invalid_steps = 0
         self._entry_yaw = np.eye(3, dtype=np.float64)
         self._last_target_world_yaw = None
         self._target_source_runtime = "none"
         self._debug_ball_pos_b = np.zeros(3, dtype=np.float32)
+        self._debug_ball_pos_b_raw = np.zeros(3, dtype=np.float32)
         self._debug_target_pos_b = np.zeros(3, dtype=np.float32)
         self._exit_reason = ""
 
@@ -255,9 +266,22 @@ class ShootLabShoot(FSMState):
         self._reset_history()
 
         if self.state_cmd.ball_valid:
-            self._last_valid_ball_b = np.asarray(self.state_cmd.ball_pos_b, dtype=np.float32).copy()
+            ball_b = self._current_ball_pos_b()
+            self._last_valid_ball_b = np.clip(ball_b, -8.0, 8.0).astype(np.float32)
+            self._last_valid_ball_local = (
+                self._body_rotation() @ self._last_valid_ball_b
+            ).astype(np.float32)
+            self._last_ball_sample_quat = np.asarray(
+                self.state_cmd.pelvis_quat_w, dtype=np.float32
+            ).copy()
+            self._ball_hold_valid = True
         else:
             self._last_valid_ball_b.fill(0.0)
+            self._last_valid_ball_local.fill(0.0)
+            self._last_ball_sample_quat[:] = [1.0, 0.0, 0.0, 0.0]
+            self._ball_hold_valid = False
+        self._ball_hold_steps_remaining = self.ball_obs_update_steps
+        self._ball_sample_timestamp_us = int(self.state_cmd.ball_timestamp_us)
         self.policy_output.viz_spheres = None
         max_delta = float(np.max(np.abs(self.default_q - self._entry_q)))
         print(
@@ -269,23 +293,42 @@ class ShootLabShoot(FSMState):
     def _body_rotation(self) -> np.ndarray:
         return _quat_to_matrix(self.state_cmd.pelvis_quat_w)
 
+    def _current_ball_pos_b(self) -> np.ndarray:
+        if self.runtime_mode == "real":
+            return np.asarray(self.state_cmd.ball_pos_b, dtype=np.float64)
+        return self._body_rotation().T @ (
+            np.asarray(self.state_cmd.ball_pos_w, dtype=np.float64)
+            - np.asarray(self.state_cmd.pelvis_pos_w, dtype=np.float64)
+        )
+
     def _ball_pos_b(self) -> np.ndarray:
         ball_valid = bool(self.state_cmd.ball_valid) and np.isfinite(
             self.state_cmd.ball_pos_b
         ).all()
+        raw_ball_b = self._current_ball_pos_b() if ball_valid else np.zeros(3)
+        self._debug_ball_pos_b_raw = np.clip(raw_ball_b, -8.0, 8.0).astype(np.float32)
+        sample_due = self._ball_hold_steps_remaining <= 0 or not self._ball_hold_valid
         if ball_valid:
-            if self.runtime_mode == "real":
-                ball_b = np.asarray(self.state_cmd.ball_pos_b, dtype=np.float64)
-            else:
-                ball_b = self._body_rotation().T @ (
-                    np.asarray(self.state_cmd.ball_pos_w, dtype=np.float64)
-                    - np.asarray(self.state_cmd.pelvis_pos_w, dtype=np.float64)
-                )
-            self._last_valid_ball_b = np.clip(ball_b, -8.0, 8.0).astype(np.float32)
+            if sample_due:
+                self._last_valid_ball_b = np.clip(raw_ball_b, -8.0, 8.0).astype(np.float32)
+                self._last_valid_ball_local = (
+                    self._body_rotation() @ self._last_valid_ball_b
+                ).astype(np.float32)
+                self._last_ball_sample_quat = np.asarray(
+                    self.state_cmd.pelvis_quat_w, dtype=np.float32
+                ).copy()
+                self._ball_sample_timestamp_us = int(self.state_cmd.ball_timestamp_us)
+                self._ball_hold_valid = True
+                self._ball_hold_steps_remaining = self.ball_obs_update_steps
             self._ball_invalid_steps = 0
         elif self.time_step >= self.warmup_steps:
             self._ball_invalid_steps += 1
-        ball_b = self._last_valid_ball_b.copy()
+
+        self._ball_hold_steps_remaining = max(0, self._ball_hold_steps_remaining - 1)
+        if self.ball_obs_mode == "rotation_hold" and self._ball_hold_valid:
+            ball_b = self._body_rotation().T @ self._last_valid_ball_local
+        else:
+            ball_b = self._last_valid_ball_b.copy()
         ball_b[1] += float(self.state_cmd.ball_y_bias)
         return np.clip(ball_b, -8.0, 8.0).astype(np.float32)
 
@@ -363,6 +406,18 @@ class ShootLabShoot(FSMState):
         ).astype(np.float32)
         self._debug_ball_pos_b = ball_b.copy()
         self._debug_target_pos_b = target_b.copy()
+        self.policy_output.debug_ball_pos_b_raw[:] = self._debug_ball_pos_b_raw
+        self.policy_output.debug_ball_pos_b_body_hold[:] = self._last_valid_ball_b
+        self.policy_output.debug_ball_pos_b_policy[:] = ball_b
+        self.policy_output.debug_ball_sample_quat[:] = self._last_ball_sample_quat
+        if self._ball_sample_timestamp_us > 0:
+            age_s = max(0.0, time.time() - self._ball_sample_timestamp_us * 1e-6)
+        else:
+            age_s = 0.0
+        self.policy_output.debug_ball_sample_age_s[:] = age_s
+        self.policy_output.debug_ball_mode[:] = (
+            1.0 if self.ball_obs_mode == "rotation_hold" else 0.0
+        )
         return policy_obs, self_obs
 
     def _set_command(self, target_q: np.ndarray) -> None:
@@ -441,6 +496,12 @@ class ShootLabShoot(FSMState):
         self.policy_output.viz_spheres = None
         self.policy_output.debug_target_pos_b[:] = 0.0
         self.policy_output.debug_target_source[:] = 0.0
+        self.policy_output.debug_ball_pos_b_raw[:] = 0.0
+        self.policy_output.debug_ball_pos_b_body_hold[:] = 0.0
+        self.policy_output.debug_ball_pos_b_policy[:] = 0.0
+        self.policy_output.debug_ball_sample_quat[:] = [1.0, 0.0, 0.0, 0.0]
+        self.policy_output.debug_ball_sample_age_s[:] = 0.0
+        self.policy_output.debug_ball_mode[:] = 0.0
         self.time_step = 0
         if self._exit_reason:
             print(f"[ShootLab] exit: {self._exit_reason}", flush=True)

@@ -184,6 +184,8 @@ class PolicyRuntime:
         ball = self.ball_sub.latest()
         self.state_cmd.ball_pos_b = np.array([ball.x, ball.y, ball.z], dtype=np.float32)
         self.state_cmd.ball_valid = bool(ball.valid)
+        self.state_cmd.ball_timestamp_us = int(ball.timestamp_us)
+        self.state_cmd.ball_source = int(ball.source)
 
         target = self.target_sub.latest()
         self.state_cmd.target_pos_b = np.array([target.x, target.y, target.z], dtype=np.float32)

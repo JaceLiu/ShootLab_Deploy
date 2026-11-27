@@ -287,6 +287,9 @@ def main(cfg: DictConfig):
                     # Throttled to ball_sensor_hz to simulate real-sensor update rate.
                     if ball_body_id >= 0 and ball_sensor_counter % ball_sensor_decimation == 0:
                         state_cmd.ball_pos_w = d.xpos[ball_body_id].astype(np.float32)
+                        state_cmd.ball_valid = True
+                        state_cmd.ball_timestamp_us = int(time.time() * 1e6)
+                        state_cmd.ball_source = 3
                         ball_jnt_adr = m.body_jntadr[ball_body_id]
                         ball_qvel_adr = m.jnt_dofadr[ball_jnt_adr]
                         state_cmd.ball_vel_w = d.qvel[ball_qvel_adr:ball_qvel_adr+3].astype(np.float32)

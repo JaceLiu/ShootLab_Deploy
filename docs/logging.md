@@ -50,7 +50,7 @@ logs/
   20260318_153012_freekick.json   元信息（字段定义、帧数、控制频率等）
 ```
 
-每帧为 114 个 float32（456 bytes），字段如下：
+每帧为 140 个 float32（560 bytes），字段如下：
 
 | 字段 | 维度 | 说明 |
 |---|---|---|
@@ -60,15 +60,26 @@ logs/
 | `dq` | 29 | 关节速度 |
 | `pelvis_pos_w` | 3 | 浮动基座世界坐标（real 上为零） |
 | `pelvis_quat_w` | 4 | 浮动基座姿态 `[w,x,y,z]` |
+| `root_ang_vel_b` | 3 | 骨盆坐标系角速度，来自 IMU gyro |
+| `imu_accel` | 3 | IMU 加速度 |
+| `imu_rpy` | 3 | Unitree 固件提供的 roll/pitch/yaw（rad） |
+| `imu_temperature_c` | 1 | IMU 温度 |
 | `ball_pos_b` | 3 | 球相对 pelvis body frame（传感器值） |
 | `ball_pos_w` | 3 | 球世界坐标（仿真 ground truth，real 上为零） |
 | `ball_valid` | 1 | 球感知是否有效（0 / 1） |
+| `ball_source` | 1 | 球观测来源 |
 | `target_pos_b` | 3 | 原始 target 相对 pelvis body frame（来自 `rt/target_state`） |
 | `target_valid` | 1 | target 感知是否有效（0 / 1） |
 | `vel_cmd` | 3 | 速度命令 |
 | `debug_target_pos_b` | 3 | `FreeKick` 实际使用的 target，相对 pelvis body frame |
 | `debug_target_source` | 1 | 目标来源编码：0=`none`, 1=`fixed`, 2=`fixed_fallback`, 3=`apriltag`, 4=`imu_hold`, 5=`fixed_sim` |
 | `actions` | 29 | policy 输出动作 |
+| `debug_ball_pos_b_raw` | 3 | 最新原始球测量 |
+| `debug_ball_pos_b_body_hold` | 3 | 10 Hz body-frame hold 结果 |
+| `debug_ball_pos_b_policy` | 3 | 实际送入策略的球观测 |
+| `debug_ball_sample_quat_wxyz` | 4 | 最近球采样时刻的 IMU 四元数 |
+| `ball_sample_age_s` | 1 | 球样本年龄 |
+| `ball_obs_mode` | 1 | 0=body hold，1=rotation hold |
 
 ---
 

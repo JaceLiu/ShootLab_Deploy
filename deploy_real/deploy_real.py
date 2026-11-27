@@ -190,6 +190,11 @@ class Controller:
             self.state_cmd.dq = self.dqj.copy()
             self.state_cmd.gravity_ori = gravity_orientation.copy()
             self.state_cmd.ang_vel = ang_vel.copy()
+            self.state_cmd.imu_accel = np.array(
+                self.low_state.imu_state.accelerometer, dtype=np.float32
+            )
+            self.state_cmd.imu_rpy = np.array(self.low_state.imu_state.rpy, dtype=np.float32)
+            self.state_cmd.imu_temperature_c = float(self.low_state.imu_state.temperature)
             self.state_cmd.torso_quat_w  = torso_quat
             self.state_cmd.pelvis_quat_w = np.array(quat, dtype=np.float32)  # raw IMU [w,x,y,z]
             self.state_cmd.root_ang_vel_b = ang_vel.flatten().astype(np.float32)
@@ -198,6 +203,8 @@ class Controller:
             ball = self.ball_sub.latest()
             self.state_cmd.ball_pos_b = np.array([ball.x, ball.y, ball.z], dtype=np.float32)
             self.state_cmd.ball_valid  = bool(ball.valid)
+            self.state_cmd.ball_timestamp_us = int(ball.timestamp_us)
+            self.state_cmd.ball_source = int(ball.source)
 
             # Target state from DDS (pelvis body frame, from AprilTag / target detector)
             target = self.target_sub.latest()

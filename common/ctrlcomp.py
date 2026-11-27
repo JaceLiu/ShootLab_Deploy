@@ -14,6 +14,9 @@ class StateAndCmd:
         self.tau_est = np.zeros(num_joints, dtype=np.float32)
         self.gravity_ori = np.array([0., 0., 1.])
         self.ang_vel = np.zeros(3)
+        self.imu_accel = np.zeros(3, dtype=np.float32)
+        self.imu_rpy = np.zeros(3, dtype=np.float32)
+        self.imu_temperature_c = 0.0
         # body-frame velocities for BeyondMimic (filled in deploy_mujoco)
         self.root_lin_vel_b = np.zeros(3, dtype=np.float32)
         self.root_ang_vel_b = np.zeros(3, dtype=np.float32)
@@ -29,6 +32,8 @@ class StateAndCmd:
         self.ball_vel_w    = np.zeros(3, dtype=np.float32)
         self.ball_pos_b    = np.zeros(3, dtype=np.float32)  # real robot only
         self.ball_valid    = False                           # real robot only
+        self.ball_timestamp_us = 0
+        self.ball_source = 0
         # target state for FreeKick controller
         # Real robot: target_pos_b / target_valid come from rt/target_state DDS.
         self.target_pos_b  = np.zeros(3, dtype=np.float32)
@@ -67,6 +72,12 @@ class PolicyOutput:
         self.ghost_qpos = None   # np.ndarray (7+n_joints,) or None
         self.debug_target_pos_b = np.zeros(3, dtype=np.float32)
         self.debug_target_source = np.array([0.0], dtype=np.float32)
+        self.debug_ball_pos_b_raw = np.zeros(3, dtype=np.float32)
+        self.debug_ball_pos_b_body_hold = np.zeros(3, dtype=np.float32)
+        self.debug_ball_pos_b_policy = np.zeros(3, dtype=np.float32)
+        self.debug_ball_sample_quat = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+        self.debug_ball_sample_age_s = np.array([0.0], dtype=np.float32)
+        self.debug_ball_mode = np.array([0.0], dtype=np.float32)
         # Optional debug spheres drawn in MuJoCo viewer.
         # List of dicts: {"pos": (3,) world-frame, "radius": float, "rgba": (4,) float}
         # Set to None to skip rendering. Cleared to None by FSM between policy activations.
@@ -101,4 +112,4 @@ class PolicyOutput:
     @kds.setter
     def kds(self, value):
         self._kds[:] = value
-        
+
